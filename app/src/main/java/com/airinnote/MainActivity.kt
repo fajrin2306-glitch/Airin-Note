@@ -6,6 +6,9 @@ import android.content.Context
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import android.graphics.Color as AndroidColor
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -109,16 +113,20 @@ class NoteStore(context: Context) {
 private sealed class Screen {
     data object List : Screen()
     data class Full(val noteId: String) : Screen()
-    data class Edit(val noteId: String) : Screen()
+    data class Edit(val noteId: String?) : Screen()
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Tema terang: ikon status bar gelap agar terbaca.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
         val store = NoteStore(this)
         setContent {
             MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+                Surface(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
                     AirinNoteApp(store)
                 }
             }
@@ -138,10 +146,8 @@ private fun AirinNoteApp(store: NoteStore) {
         is Screen.List -> NoteListScreen(
             notes = notes,
             onAdd = {
-                val note = Note(title = "Catatan baru", sections = mutableListOf(Section()))
-                notes.add(0, note)
-                persist()
-                screen = Screen.Edit(note.id)
+                // Draft saja: catatan baru masuk daftar/storage hanya saat Simpan.
+                screen = Screen.Edit(null)
             },
             onFull = { screen = Screen.Full(it) },
             onEdit = { screen = Screen.Edit(it) },
@@ -169,14 +175,22 @@ private fun AirinNoteApp(store: NoteStore) {
         }
 
         is Screen.Edit -> {
-            val note = notes.firstOrNull { it.id == current.noteId }
-            if (note == null) {
+            val existing = current.noteId?.let { id -> notes.firstOrNull { it.id == id } }
+            if (current.noteId != null && existing == null) {
                 screen = Screen.List
             } else {
                 EditNoteScreen(
-                    note = note,
+                    initialTitle = existing?.title ?: "Catatan baru",
+                    initialSections = existing?.sections ?: listOf(Section()),
                     onBack = { screen = Screen.List },
-                    onSave = {
+                    onSave = { title, sections ->
+                        if (existing == null) {
+                            notes.add(0, Note(title = title, sections = sections.toMutableList()))
+                        } else {
+                            existing.title = title
+                            existing.sections.clear()
+                            existing.sections.addAll(sections)
+                        }
                         persist()
                         Toast.makeText(context, "Catatan tersimpan.", Toast.LENGTH_SHORT).show()
                         screen = Screen.List
@@ -281,14 +295,15 @@ private fun FullPromptScreen(
 
 @Composable
 private fun EditNoteScreen(
-    note: Note,
+    initialTitle: String,
+    initialSections: List<Section>,
     onBack: () -> Unit,
-    onSave: () -> Unit
+    onSave: (String, List<Section>) -> Unit
 ) {
-    var title by remember(note.id) { mutableStateOf(note.title) }
-    val sections = remember(note.id) {
+    var title by remember { mutableStateOf(initialTitle) }
+    val sections = remember {
         mutableStateListOf<Section>().apply {
-            addAll(note.sections.map { Section(it.header, it.body) })
+            addAll(initialSections.map { Section(it.header, it.body) })
             if (isEmpty()) add(Section())
         }
     }
@@ -379,10 +394,7 @@ private fun EditNoteScreen(
 
         Button(
             onClick = {
-                note.title = title
-                note.sections.clear()
-                note.sections.addAll(sections.map { Section(it.header, it.body) })
-                onSave()
+                onSave(title, sections.map { Section(it.header, it.body) })
             },
             modifier = Modifier.fillMaxWidth()
         ) {
