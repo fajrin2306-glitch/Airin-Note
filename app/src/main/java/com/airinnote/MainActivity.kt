@@ -44,7 +44,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-data class Section(var header: String = "", var body: String = "")
+// Header/isi sebagai snapshot state Compose: perubahan dari TextField
+// langsung memicu recomposition kolomnya (var biasa tidak terbaca Compose,
+// sehingga ketikan ter-reset ke nilai lama).
+class Section(header: String = "", body: String = "") {
+    var header by mutableStateOf(header)
+    var body by mutableStateOf(body)
+}
 
 data class Note(
     val id: String = UUID.randomUUID().toString(),
@@ -307,9 +313,6 @@ private fun EditNoteScreen(
             if (isEmpty()) add(Section())
         }
     }
-    // Recomposition trigger when section text changes.
-    var tick by remember { mutableStateOf(0) }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -341,25 +344,18 @@ private fun EditNoteScreen(
                         )
                         TextButton(onClick = {
                             sections.removeAt(index)
-                            tick++
                         }) { Text("Hapus Bagian") }
                     }
                     OutlinedTextField(
                         value = section.header,
-                        onValueChange = {
-                            section.header = it
-                            tick++
-                        },
+                        onValueChange = { section.header = it },
                         label = { Text("Header (contoh: Negative Prompt)") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
                     OutlinedTextField(
                         value = section.body,
-                        onValueChange = {
-                            section.body = it
-                            tick++
-                        },
+                        onValueChange = { section.body = it },
                         label = { Text("Isi") },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -370,10 +366,7 @@ private fun EditNoteScreen(
         }
 
         OutlinedButton(
-            onClick = {
-                sections.add(Section())
-                tick++
-            },
+            onClick = { sections.add(Section()) },
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("+ Tambah Bagian Prompt")
@@ -383,11 +376,8 @@ private fun EditNoteScreen(
         Text("Pratinjau Full Prompt", fontWeight = FontWeight.Bold)
         Card(modifier = Modifier.fillMaxWidth()) {
             Text(
-                run {
-                    @Suppress("UNUSED_EXPRESSION") tick
-                    Note(title = title, sections = sections.toMutableList()).fullPrompt()
-                        .ifBlank { "(Masih kosong)" }
-                },
+                Note(title = title, sections = sections.toMutableList()).fullPrompt()
+                    .ifBlank { "(Masih kosong)" },
                 modifier = Modifier.padding(16.dp)
             )
         }
